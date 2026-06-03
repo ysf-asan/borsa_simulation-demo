@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Terminal — Borsa Simülasyonu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/klinecharts@9.8.0/dist/umd/klinecharts.min.js"></script>
+    <style>
+        :root {
+            --tv-bg: #f0f3fa;
+            --tv-panel: #ffffff;
+            --tv-border: #e0e3eb;
+            --tv-text: #131722;
+            --tv-muted: #787b86;
+            --accent: #2962ff;
+        }
+        body { background: var(--tv-bg); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        .widget {
+            background: var(--tv-panel);
+            border: 1px solid var(--tv-border);
+            border-radius: 4px;
+            box-shadow: 0 1px 2px rgba(0,0,0,.04);
+        }
+        .trade-card { background: #ffffff; border: 1px solid var(--tv-border); border-radius: 10px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08); color: #131722; }
+        .widget-h { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--tv-muted); text-transform: uppercase; }
+        .tape-scroll { scrollbar-width: thin; scrollbar-color: #c1c4cd transparent; }
+        .tape-scroll::-webkit-scrollbar { width: 6px; }
+        .tape-scroll::-webkit-scrollbar-thumb { background: #c1c4cd; border-radius: 3px; }
+        tr.tape-row-sel { background: rgba(41, 98, 255, 0.1); }
+        .tab-active { color: var(--tv-text); border-bottom: 2px solid var(--accent); }
+        #priceChart { min-height: 240px; }
+        .chart-tool-btn {
+            width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+            border-radius: 4px; border: 1px solid var(--tv-border); background: #fff; color: #434651;
+            font-size: 15px; line-height: 1; cursor: pointer;
+        }
+        .chart-tool-btn:hover { background: #f0f3fa; border-color: #c9ccd6; }
+        #news-flash-bar { border-bottom: 1px solid #ffe082; background: linear-gradient(90deg, #fff8e1 0%, #fffde7 100%); }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-[#131722] text-[13px] bg-[#f0f3fa]">
+
+    <header class="shrink-0 flex items-center justify-between px-3 py-2 border-b border-[#e0e3eb] bg-white">
+        <div class="flex items-center gap-3 min-w-0 flex-wrap">
+            <span class="text-sm font-bold text-[#131722] shrink-0">Sim Terminal</span>
+            <span class="text-[#787b86] hidden sm:inline">|</span>
+            <span id="clock" class="text-[#787b86] font-mono text-xs tabular-nums shrink-0"></span>
+            <span class="text-[10px] px-2 py-0.5 rounded bg-[#f0f3fa] border border-[#e0e3eb] text-[#434651]">1 dk</span>
+            <button type="button" disabled class="text-[11px] px-2 py-1 rounded border border-[#e0e3eb] text-[#b2b5be] cursor-not-allowed" title="Yakında">Göstergeler</button>
+            <input type="search" id="watchlist-filter" placeholder="Sembol ara…"
+                class="hidden md:block w-40 max-w-full bg-[#f0f3fa] border border-[#e0e3eb] rounded px-2 py-1 text-xs text-[#131722] outline-none focus:border-[#2962ff]" />
+        </div>
+        <div class="flex items-center gap-3 sm:gap-5 shrink-0">
+            <div class="text-right hidden sm:block">
+                <p class="text-[10px] text-[#787b86] uppercase tracking-wider">Alım gücü</p>
+                <p class="text-sm font-semibold text-[#131722] tabular-nums" id="header-buying-power">$0.00</p>
+            </div>
+            <div class="text-right hidden sm:block border-l border-[#e0e3eb] pl-3">
+                <p class="text-[10px] text-[#787b86] uppercase tracking-wider">Hesap</p>
+                <p class="text-sm font-semibold text-[#089981] tabular-nums" id="header-equity">$0.00</p>
+            </div>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#e3f2fd] text-[#2962ff] border border-[#bbdefb]">SIM</span>
+            <span class="text-[#787b86] text-xs hidden lg:inline">#<span class="text-[#131722] font-semibold" id="username">1</span></span>
+        </div>
+    </header>
+
+    <div id="news-flash-bar" class="hidden shrink-0 px-3 py-1.5 flex items-start gap-2 min-w-0">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-[#f57f17] shrink-0 mt-0.5">Haber</span>
+        <p class="text-xs text-[#5d4037] leading-snug min-w-0"><span id="news-flash-text"></span></p>
+    </div>
+
+    <main class="flex flex-col lg:flex-row flex-1 min-w-0 w-full min-h-0 border-t border-[#e0e3eb]">
+
+        <!-- Sol: çizim araçları (TradingView şeridi) -->
+        <aside class="w-full lg:w-11 shrink-0 flex flex-row lg:flex-col items-center justify-center lg:justify-start gap-1 py-1 lg:py-2 px-1 bg-white border-b lg:border-b-0 lg:border-r border-[#e0e3eb] z-10">
+            <button type="button" id="btn-draw-ray" class="chart-tool-btn" title="Işın (trend)">╱</button>
+            <button type="button" id="btn-draw-fibo" class="chart-tool-btn" title="Fibonacci">φ</button>
+            <button type="button" id="btn-draw-seg" class="chart-tool-btn" title="Segment">—</button>
+            <button type="button" id="btn-draw-clear" class="chart-tool-btn text-red-600 border-red-200 hover:bg-red-50" title="Çizimleri temizle">⌫</button>
+            <button type="button" id="chart-reset-zoom" class="chart-tool-btn mt-1" title="Görünümü sıfırla (Oto)">⊙</button>
+        </aside>
+
+        <!-- Orta: grafik -->
+        <section class="flex-1 flex flex-col min-w-0 min-h-[280px] bg-white border-r border-[#e0e3eb] lg:min-h-[360px]">
+            <div class="shrink-0 px-3 py-2 border-b border-[#e0e3eb] flex flex-wrap items-start justify-between gap-2 bg-white">
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span id="selected-symbol" class="text-lg font-bold text-[#131722]">ANAAIR</span>
+                        <span class="text-xs text-[#787b86]">SIM · 1 dk</span>
+                        <a id="profile-link" href="/anaair" class="text-xs text-[#2962ff] hover:underline">Profil</a>
+                    </div>
+                    <p class="text-xs text-[#434651] mt-0.5 font-mono tabular-nums" id="chart-ohlc">—</p>
+                    <p class="text-[11px] text-[#787b86] mt-0.5" id="selected-subtitle">—</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-2xl sm:text-3xl font-bold text-[#131722] tabular-nums leading-none" id="selected-price">300.00</p>
+                    <span class="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#e8f5e9] text-[#089981] border border-[#c8e6c9]" id="price-status">CANLI</span>
+                </div>
+            </div>
+            <div id="priceChart" class="min-h-[260px] h-[38vh] max-h-[520px] min-w-0 w-full bg-white lg:min-h-[300px] lg:h-[45vh]"></div>
+            <p class="text-[10px] text-[#787b86] px-3 py-1 border-t border-[#e0e3eb] bg-[#fafbfd]">Çizimler sembol ve hesaba özel kaydedilir · Tekerlek: zoom · Sürükle: kaydır</p>
+        </section>
+
+        <!-- Sağ: izleme + işlem -->
+        <aside class="w-full lg:max-w-[300px] lg:w-[300px] shrink-0 flex flex-col min-h-[200px] bg-[#fafbfd] border-t lg:border-t-0 lg:border-l border-[#e0e3eb] lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto tape-scroll">
+        <div class="flex-1 flex flex-col min-h-0 overflow-hidden p-2 border-b border-[#e0e3eb]">
+            <div class="widget-h mb-2 px-1">İzleme listesi</div>
+            <div class="flex gap-1 mb-2 overflow-x-auto">
+                <button class="wl-tab px-2 py-1 rounded border border-[#e0e3eb] bg-[#e3f2fd] text-[#2962ff] text-[11px]" data-cat="stocks">Hisseler</button>
+                <button class="wl-tab px-2 py-1 rounded border border-[#e0e3eb] bg-white text-[11px]" data-cat="metals">Değerli Madenler</button>
+                <button class="wl-tab px-2 py-1 rounded border border-[#e0e3eb] bg-white text-[11px]" data-cat="etf">ETF'ler</button>
+                <button class="wl-tab px-2 py-1 rounded border border-[#e0e3eb] bg-white text-[11px]" data-cat="options">Opsiyonlar</button>
+                <button class="wl-tab px-2 py-1 rounded border border-[#e0e3eb] bg-white text-[11px]" data-cat="fx">Döviz</button>
+            </div>
+            <div class="overflow-auto flex-1 tape-scroll -mx-0.5 rounded border border-[#e0e3eb] bg-white">
+                <table class="w-full text-left text-xs text-[#131722]">
+                    <thead class="text-[#787b86] sticky top-0 bg-[#f8f9fd] z-10 border-b border-[#e0e3eb]">
+                        <tr id="watchlist-head-row">
+                            <th class="py-2 pl-2 pr-1 font-medium">Sembol</th>
+                            <th class="py-2 pr-1 font-medium text-right">Son</th>
+                            <th class="py-2 pr-2 font-medium text-right">Gün %</th>
+                        </tr>
+                    </thead>
+                    <tbody id="watchlist-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="flex flex-col gap-2 p-2 min-h-0">
+            <section class="trade-card p-3 shrink-0">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="text-[11px] uppercase tracking-wider text-[#64748b]">Trade Console · <span id="trade-symbol-label">ANAAIR</span></div>
+                    <div class="text-[10px] px-2 py-0.5 rounded border border-[#cbd5e1] text-[#64748b]">ELITE</div>
+                </div>
+                <div class="flex gap-2 mb-3 border-b border-[#e2e8f0] pb-2">
+                    <button type="button" class="order-type-tab tab-active px-3 py-1 text-xs font-semibold text-[#0f172a]" data-order-type="MARKET">Piyasa</button>
+                    <button type="button" class="order-type-tab px-3 py-1 text-xs text-[#64748b]" data-order-type="LIMIT">Limit</button>
+                </div>
+                <div id="limit-price-wrap" class="hidden mb-2">
+                    <label class="text-[10px] text-[#64748b] uppercase">Limit fiyatı</label>
+                    <input type="number" id="limit-price" min="0.01" step="0.01" placeholder="örn. 102.50" title="Limit fiyatı"
+                        class="w-full mt-1 bg-white border border-[#cbd5e1] rounded px-3 py-2 text-sm font-semibold text-[#0f172a] outline-none focus:border-[#2563eb] tabular-nums" />
+                </div>
+                <label class="text-[10px] text-[#64748b] uppercase">Miktar (lot)</label>
+                <input type="number" id="trade-qty" value="10" min="1" title="İşlem lot miktarı"
+                    class="w-full mt-1 bg-white border border-[#cbd5e1] rounded px-3 py-2 text-lg font-bold text-[#0f172a] outline-none focus:border-[#2563eb] tabular-nums" />
+                <div class="flex flex-wrap gap-2 mt-2">
+                    <button type="button" class="qty-chip px-2 py-1 rounded bg-[#f8fafc] border border-[#cbd5e1] text-xs text-[#0f172a] hover:bg-[#eef2f7]" data-qty="10">10</button>
+                    <button type="button" class="qty-chip px-2 py-1 rounded bg-[#f8fafc] border border-[#cbd5e1] text-xs text-[#0f172a] hover:bg-[#eef2f7]" data-qty="25">25</button>
+                    <button type="button" class="qty-chip px-2 py-1 rounded bg-[#f8fafc] border border-[#cbd5e1] text-xs text-[#0f172a] hover:bg-[#eef2f7]" data-qty="50">50</button>
+                    <button type="button" id="qty-max" class="px-2 py-1 rounded bg-[#e0ecff] border border-[#93c5fd] text-xs text-[#1d4ed8] hover:bg-[#dbeafe]">Max</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 mt-4">
+                    <button type="button" onclick="sendTrade('AL')"
+                        class="py-3 rounded font-black text-sm bg-[#089981] hover:bg-[#07806d] text-white shadow active:scale-[0.98]">AL</button>
+                    <button type="button" onclick="sendTrade('SAT')"
+                        class="py-3 rounded font-black text-sm bg-[#f23645] hover:bg-[#d32f3e] text-white shadow active:scale-[0.98]">SAT</button>
+                </div>
+                <p class="text-center text-[10px] text-[#64748b] mt-2">Piyasa / Limit</p>
+                <div class="mt-3 pt-3 border-t border-[#e2e8f0]">
+                    <p class="text-[10px] text-[#64748b] uppercase">Kullanılabilir nakit</p>
+                    <p class="text-lg font-bold text-[#0f172a] tabular-nums" id="ui-balance">$10,000.00</p>
+                </div>
+            </section>
+
+            <section class="widget p-3 shrink-0 flex flex-col min-h-0">
+                <div class="widget-h mb-2">Portföy</div>
+                <div id="portfolio-list" class="space-y-2 flex-1 overflow-y-auto tape-scroll min-h-0 text-xs"></div>
+                <div class="mt-2 pt-2 border-t border-[#e0e3eb] shrink-0">
+                    <p class="text-[10px] text-[#787b86] text-center">Toplam varlık</p>
+                    <p class="text-center text-lg font-bold text-[#131722] tabular-nums" id="total-assets">$0.00</p>
+                    <p class="text-center text-[11px] font-semibold mt-1 text-[#131722]" id="total-assets-pnl-pct">Genel K/Z: 0%</p>
+                    <div class="flex justify-between mt-2 text-[11px] text-[#787b86]">
+                        <span>Oturum K/Z</span>
+                        <span id="session-pnl" class="font-mono text-[#089981]">$0.00</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+        </aside>
+    </main>
+
+    <section id="market-depth-section" class="shrink-0 border-t border-[#e0e3eb] bg-white px-3 py-4">
+        <div class="max-w-5xl mx-auto">
+            <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <div class="widget-h">Emir defteri</div>
+                <div class="text-xs text-[#131722] font-semibold font-mono tabular-nums">Sembol: <span id="depth-symbol-label" class="text-[#2962ff]">—</span> · Son: <span id="depth-last-price">—</span></div>
+            </div>
+            <p id="depth-error" class="hidden text-xs text-[#f23645] mb-2"></p>
+            <div id="depth-content" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div class="widget p-3 rounded border border-[#e0e3eb] bg-[#fafbfd]">
+                    <p class="text-[10px] text-[#787b86] uppercase tracking-wide mb-2">Defter hacim dengesi (üst kademeler)</p>
+                    <div class="flex h-3 rounded overflow-hidden border border-[#e0e3eb] mb-1">
+                        <div id="depth-bar-bid" class="h-full bg-[#089981]" style="width:50%"></div>
+                        <div id="depth-bar-ask" class="h-full bg-[#f23645] flex-1"></div>
+                    </div>
+                    <div class="flex justify-between text-[11px] font-mono tabular-nums">
+                        <span class="text-[#089981]">Alış <span id="depth-bid-pct">—</span>% · <span id="depth-bid-vol">—</span> lot</span>
+                        <span class="text-[#f23645]">Satış <span id="depth-ask-pct">—</span>% · <span id="depth-ask-vol">—</span> lot</span>
+                    </div>
+                </div>
+                <div class="widget p-0 rounded border border-[#e0e3eb] overflow-hidden">
+                    <div class="text-[10px] font-bold uppercase tracking-wide text-[#089981] bg-[#e8f5e9] px-2 py-1 border-b border-[#c8e6c9]">Alıcılar (bid)</div>
+                    <div class="max-h-48 overflow-y-auto tape-scroll">
+                        <table class="w-full text-left tabular-nums">
+                            <thead class="text-[#787b86] sticky top-0 bg-white border-b border-[#e0e3eb]"><tr><th class="py-1 pl-2 font-medium">Fiyat</th><th class="py-1 pr-2 text-right font-medium">Lot</th></tr></thead>
+                            <tbody id="depth-bids-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="widget p-0 rounded border border-[#e0e3eb] overflow-hidden">
+                    <div class="text-[10px] font-bold uppercase tracking-wide text-[#f23645] bg-[#ffebee] px-2 py-1 border-b border-[#ffcdd2]">Satanlar (ask)</div>
+                    <div class="max-h-48 overflow-y-auto tape-scroll">
+                        <table class="w-full text-left tabular-nums">
+                            <thead class="text-[#787b86] sticky top-0 bg-white border-b border-[#e0e3eb]"><tr><th class="py-1 pl-2 font-medium">Fiyat</th><th class="py-1 pr-2 text-right font-medium">Lot</th></tr></thead>
+                            <tbody id="depth-asks-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Alt simülasyon çubuğu -->
+    <footer class="shrink-0 flex items-center justify-between px-4 py-2 border-t border-[#e0e3eb] bg-white text-[11px] text-[#787b86]">
+        <div class="flex items-center gap-3">
+            <span class="w-2 h-2 rounded-full bg-[#089981] animate-pulse"></span>
+            <span>Simülasyon · Gerçek zamanlı</span>
+        </div>
+        <div class="flex items-center gap-4">
+            <span class="hidden sm:inline">Hız</span>
+            <input type="range" min="1" max="3" value="1" class="w-24 accent-[#2962ff] opacity-60" disabled title="Yakında" />
+            <span class="tabular-nums text-[#434651]">1×</span>
+        </div>
+        <span class="text-[#434651]">Piyasa sürekli açık (demo)</span>
+    </footer>
+
+    <script>
+        const API_BASE = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+            ? window.location.origin : 'http://localhost:8080';
+        const WS_URL = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+            ? (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws'
+            : 'ws://localhost:8080/ws';
+        const USER_ID = 1;
+
+        let instruments = [];
+        let myPortfolio = { symbol: 'ANAAIR', shares: 0, avgPrice: 0 };
+        let portfolioLines = [];
+        let livePrices = {};
+        let sessionOpenBySymbol = {};
+        let currentPrice = 300.0;
+        let sessionOpenPrice = 300.0;
+        let cashBalance = 10000.0;
+        let initialSessionEquity = null;
+        let klineChart = null;
+        let klineOverlaySeq = 0;
+        let klineResizeObserver = null;
+        let klineUIBound = false;
+        /** Sembol -> grafikteki overlay id listesi (KlineCharts); çizimler sembol başına ayrı kalır. */
+        let chartOverlayIdsBySymbol = {};
+        let chartDrawingsPersistTimer = null;
+        let selectedOrderType = 'MARKET';
+        let watchCategory = 'stocks';
+        let realAssets = {};
+        /** İlk geçerli kotasyon (oturum bazlı); Gün % benzeri değişim için referans. */
+        let realAssetSessionRef = {};
+        let optionPortfolioLines = [];
+        /** Opsiyon sekmesi: hisse -> açık mı */
+        let optionExpandedSymbols = {};
+        /** Opsiyon sekmesi: hisse -> zincir satırları (API chain) */
+        let optionChainsBySymbol = {};
+        let optionChainLoading = {};
+
+        function drawingsLSKey(sym) {
+            return 'borsa_kline_drawings_' + USER_ID + '_' + sym;
+        }
+        function loadDrawingsFromLocalStorage(sym) {
+            try {
+                var s = localStorage.getItem(drawingsLSKey(sym));
+                if (!s) return [];
+                var j = JSON.parse(s);
+                return Array.isArray(j) ? j : [];
+            } catch (e) { return []; }
+        }
+        function saveDrawingsToLocalStorage(sym, items) {
+            try {
+                localStorage.setItem(drawingsLSKey(sym), JSON.stringify(items));
+            } catch (e) { /* quota */ }
+        }
+
+        function serializeOverlayFromChart(id) {
+            if (!klineChart || !id) return null;
+            var o = klineChart.getOverlayById(id);
+            if (!o) return null;
+            var pts = (o.points || []).map(function (p) {
+                var x = {};
+                if (p.timestamp != null) x.timestamp = p.timestamp;
+                if (p.dataIndex != null) x.dataIndex = p.dataIndex;
+                if (p.value != null) x.value = p.value;
+                return x;
+            });
+            var row = { name: o.name, id: o.id, points: pts };
+            if (o.extendData !== undefined && o.extendData !== null) row.extendData = o.extendData;
+            return row;
+        }
+
+        function syncOverlayIdsFromChart(sym) {
+            if (!klineChart || !sym) return;
+            var ids = chartOverlayIdsBySymbol[sym] || [];
+            var next = [];
+            ids.forEach(function (id) {
+                if (klineChart.getOverlayById(id)) next.push(id);
+            });
+            chartOverlayIdsBySymbol[sym] = next;
+        }
+
+        function snapshotOverlaysForSymbol(sym) {
+            syncOverlayIdsFromChart(sym);
+            var ids = chartOverlayIdsBySymbol[sym] || [];
+            var items = [];
+            ids.forEach(function (id) {
+                var row = serializeOverlayFromChart(id);
+                if (row) items.push(row);
+            });
+            return items;
+        }
+
+        async function persistChartDrawings(sym) {
+            if (!klineChart || !sym) return;
+            var items = snapshotOverlaysForSymbol(sym);
+            saveDrawingsToLocalStorage(sym, items);
+            try {
+                var r = await fetch(API_BASE + '/api/chart-drawings?user_id=' + USER_ID + '&symbol=' + encodeURIComponent(sym), {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ overlays: items })
+                });
+                await r.json().catch(function () { return {}; });
+            } catch (e) { /* ağ yok — sadece localStorage */ }
+        }
+
+        function flushPersistChartDrawingsSync(sym) {
+            if (!klineChart || !sym) return;
+            var items = snapshotOverlaysForSymbol(sym);
+            saveDrawingsToLocalStorage(sym, items);
+            try {
+                fetch(API_BASE + '/api/chart-drawings?user_id=' + USER_ID + '&symbol=' + encodeURIComponent(sym), {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ overlays: items }),
+                    keepalive: true
+                });
+            } catch (e) { /* */ }
+        }
+
+        function schedulePersistDrawings() {
+            if (chartDrawingsPersistTimer) clearTimeout(chartDrawingsPersistTimer);
+            chartDrawingsPersistTimer = setTimeout(function () {
+                chartDrawingsPersistTimer = null;
+                var sym = document.getElementById('selected-symbol').innerText;
+                if (sym && klineChart) persistChartDrawings(sym);
+            }, 500);
+        }
+
+        function removeAllOverlaysFromChart(sym) {
+            if (!klineChart || !sym) return;
+            var ids = chartOverlayIdsBySymbol[sym] || [];
+            ids.slice().forEach(function (id) {
+                try { klineChart.removeOverlay({ id: id }); } catch (e) { /* */ }
+            });
+            chartOverlayIdsBySymbol[sym] = [];
+        }
+
+        function overlayDrawHooks() {
+            return {
+                onDrawEnd: function () { schedulePersistDrawings(); },
+                onRemoved: function () { schedulePersistDrawings(); }
+            };
+        }
+
+        function registerOverlayId(sym, retId) {
+            if (!retId) return;
+            if (!chartOverlayIdsBySymbol[sym]) chartOverlayIdsBySymbol[sym] = [];
+            if (chartOverlayIdsBySymbol[sym].indexOf(retId) === -1) {
+                chartOverlayIdsBySymbol[sym].push(retId);
+            }
+        }
+
+        function createUserOverlay(name) {
+            if (!klineChart) return;
+            var sym = document.getElementById('selected-symbol').innerText;
+            var id = name + '_' + (++klineOverlaySeq);
+            var cfg = Object.assign({ name: name, id: id }, overlayDrawHooks());
+            var ret = klineChart.createOverlay(cfg);
+            var finalId = (typeof ret === 'string' && ret) ? ret : id;
+            registerOverlayId(sym, finalId);
+        }
+
+        async function loadAndApplyChartDrawings(sym) {
+            if (!klineChart || !sym) return;
+            var items = [];
+            try {
+                var r = await fetch(API_BASE + '/api/chart-drawings?user_id=' + USER_ID + '&symbol=' + encodeURIComponent(sym));
+                if (r.ok) {
+                    var j = await r.json();
+                    if (j && Array.isArray(j.overlays)) {
+                        if (j.offline) {
+                            items = loadDrawingsFromLocalStorage(sym);
+                        } else {
+                            items = j.overlays;
+                            saveDrawingsToLocalStorage(sym, items);
+                        }
+                    }
+                } else {
+                    items = loadDrawingsFromLocalStorage(sym);
+                }
+            } catch (e) {
+                items = loadDrawingsFromLocalStorage(sym);
+            }
+            chartOverlayIdsBySymbol[sym] = [];
+            items.forEach(function (item) {
+                if (!item || !item.name) return;
+                var id = item.id || (item.name + '_r' + (++klineOverlaySeq));
+                var cfg = Object.assign({
+                    name: item.name,
+                    id: id,
+                    points: Array.isArray(item.points) ? item.points : []
+                }, overlayDrawHooks());
+                if (item.extendData !== undefined) cfg.extendData = item.extendData;
+                var ret = klineChart.createOverlay(cfg);
+                var finalId = (typeof ret === 'string' && ret) ? ret : id;
+                registerOverlayId(sym, finalId);
+            });
+        }
+
+        function resetChartZoom() {
+            if (!klineChart) return;
+            var list = klineChart.getDataList();
+            if (list && list.length) {
+                klineChart.applyNewData(list.map(function (b) {
+                    return {
+                        timestamp: b.timestamp,
+                        open: b.open,
+                        high: b.high,
+                        low: b.low,
+                        close: b.close,
+                        volume: b.volume != null ? b.volume : 0
+                    };
+                }), false);
+            }
+            klineChart.scrollToRealTime(200);
+            forcePriceAxisRefit();
+        }
+
+        function drawTrendRay() { createUserOverlay('rayLine'); }
+        function drawFibonacci() { createUserOverlay('fibonacciLine'); }
+        function drawSegmentOverlay() { createUserOverlay('segment'); }
+        function clearDrawings() {
+            if (!klineChart) return;
+            var sym = document.getElementById('selected-symbol').innerText;
+            removeAllOverlaysFromChart(sym);
+            persistChartDrawings(sym);
+        }
+
+        function formatMoney(n) {
+            return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function escHtml(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function instrumentNameForSymbol(sym) {
+            const ins = instruments.find(function (i) { return i.symbol === sym; });
+            return ins && ins.name ? ins.name : '';
+        }
+
+        async function fetchOptionChainForSymbol(sym) {
+            const r = await fetch(API_BASE + '/api/options/chain?symbol=' + encodeURIComponent(sym) + '&days=30');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const j = await r.json();
+            return (j && Array.isArray(j.chain)) ? j.chain : [];
+        }
+
+        async function toggleOptionAccordion(sym) {
+            if (optionExpandedSymbols[sym]) {
+                optionExpandedSymbols[sym] = false;
+                renderWatchlist();
+                return;
+            }
+            optionExpandedSymbols[sym] = true;
+            if (!optionChainsBySymbol[sym]) {
+                optionChainLoading[sym] = true;
+                renderWatchlist();
+                try {
+                    optionChainsBySymbol[sym] = await fetchOptionChainForSymbol(sym);
+                } catch (e) {
+                    optionChainsBySymbol[sym] = [];
+                }
+                optionChainLoading[sym] = false;
+            }
+            renderWatchlist();
+        }
+
+        async function buyOptionContract(symbol, contractType, strikePrice) {
+            const raw = window.prompt('Kaç kontrat alınacak? (' + symbol + ' ' + contractType + ' ' + strikePrice + ')', '1');
+            const n = parseInt(raw, 10);
+            if (raw == null || raw === '' || !n || n < 1) return;
+            try {
+                const r = await fetch(API_BASE + '/api/options/buy', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        user_id: USER_ID,
+                        symbol: symbol,
+                        contract_type: contractType,
+                        strike_price: strikePrice,
+                        contracts: n,
+                        days_to_expiry: 30
+                    })
+                });
+                if (!r.ok) {
+                    const t = await r.text();
+                    throw new Error(t || 'Opsiyon alımı başarısız');
+                }
+                await refreshPortfolioFromAPI();
+                if (optionExpandedSymbols[symbol]) {
+                    optionChainLoading[symbol] = true;
+                    renderWatchlist();
+                    try {
+                        optionChainsBySymbol[symbol] = await fetchOptionChainForSymbol(symbol);
+                    } catch (e) {
+                        optionChainsBySymbol[symbol] = [];
+                    }
+                    optionChainLoading[symbol] = false;
+                }
+                renderWatchlist();
+                updateUI({ chart: false });
+            } catch (e) {
+                alert((e && e.message) ? e.message : 'Opsiyon alınamadı');
+            }
+        }
+
+        async function loadOrderBookDepth() {
+            const sym = document.getElementById('selected-symbol').innerText;
+            const errEl = document.getElementById('depth-error');
+            const content = document.getElementById('depth-content');
+            const symLab = document.getElementById('depth-symbol-label');
+            if (symLab) symLab.textContent = sym || '—';
+            if (!sym) return;
+            try {
+                const r = await fetch(API_BASE + '/api/orderbook?symbol=' + encodeURIComponent(sym) + '&levels=14');
+                if (!r.ok) {
+                    if (errEl) {
+                        errEl.classList.remove('hidden');
+                        errEl.textContent = 'Bu sembol için hisse tahtası yok (yalnızca simülasyon hisseleri).';
+                    }
+                    if (content) content.classList.add('opacity-40', 'pointer-events-none');
+                    return;
+                }
+                const d = await r.json();
+                if (errEl) {
+                    errEl.classList.add('hidden');
+                    errEl.textContent = '';
+                }
+                if (content) content.classList.remove('opacity-40', 'pointer-events-none');
+                const lastEl = document.getElementById('depth-last-price');
+                if (lastEl) lastEl.textContent = Number(d.last_price).toFixed(2);
+                const bp = Number(d.bid_volume_pct);
+                const bpt = isFinite(bp) ? bp : 50;
+                const bidPctEl = document.getElementById('depth-bid-pct');
+                const askPctEl = document.getElementById('depth-ask-pct');
+                if (bidPctEl) bidPctEl.textContent = bpt.toFixed(1);
+                if (askPctEl) askPctEl.textContent = (100 - bpt).toFixed(1);
+                const bvol = document.getElementById('depth-bid-vol');
+                const avol = document.getElementById('depth-ask-vol');
+                if (bvol) bvol.textContent = String(d.total_bid_qty != null ? d.total_bid_qty : '—');
+                if (avol) avol.textContent = String(d.total_ask_qty != null ? d.total_ask_qty : '—');
+                const barBid = document.getElementById('depth-bar-bid');
+                if (barBid) barBid.style.width = Math.min(100, Math.max(0, bpt)) + '%';
+                const bidsBody = document.getElementById('depth-bids-body');
+                const asksBody = document.getElementById('depth-asks-body');
+                if (bidsBody) {
+                    bidsBody.innerHTML = (Array.isArray(d.bids) ? d.bids : []).map(function (row) {
+                        return '<tr class="border-b border-[#f0f3fa]"><td class="py-0.5 pl-2 text-[#089981] font-medium">' + Number(row.price).toFixed(2) + '</td><td class="py-0.5 pr-2 text-right">' + row.quantity + '</td></tr>';
+                    }).join('') || '<tr><td colspan="2" class="py-2 text-center text-[#787b86]">—</td></tr>';
+                }
+                if (asksBody) {
+                    asksBody.innerHTML = (Array.isArray(d.asks) ? d.asks : []).map(function (row) {
+                        return '<tr class="border-b border-[#f0f3fa]"><td class="py-0.5 pl-2 text-[#f23645] font-medium">' + Number(row.price).toFixed(2) + '</td><td class="py-0.5 pr-2 text-right">' + row.quantity + '</td></tr>';
+                    }).join('') || '<tr><td colspan="2" class="py-2 text-center text-[#787b86]">—</td></tr>';
+                }
+            } catch (e) {
+                if (errEl) {
+                    errEl.classList.remove('hidden');
+                    errEl.textContent = 'Emir defteri yüklenemedi.';
+                }
+            }
+        }
+
+        async function sellOptionFromPortfolio(contractId, maxContracts) {
+            const raw = window.prompt('Satılacak kontrat (boş = tümü, en fazla ' + maxContracts + ')', '');
+            if (raw === null) return;
+            var n = 0;
+            if (raw === '') {
+                n = 0;
+            } else {
+                n = parseInt(raw, 10);
+                if (!n || n < 1) return;
+            }
+            try {
+                const body = { user_id: USER_ID, contract_id: contractId };
+                if (n > 0) body.contracts = n;
+                const r = await fetch(API_BASE + '/api/options/sell', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                if (!r.ok) throw new Error('Satış başarısız');
+                await refreshPortfolioFromAPI();
+                renderWatchlist();
+                updateUI({ chart: false });
+            } catch (e) {
+                alert((e && e.message) ? e.message : 'Opsiyon satılamadı');
+            }
+        }
+
+        function tickClock() {
+            const el = document.getElementById('clock');
+            if (!el) return;
+            const d = new Date();
+            el.textContent = d.toLocaleString('tr-TR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        tickClock();
+        setInterval(tickClock, 1000);
+
+        function applyKlineLightTheme(chart) {
+            if (!chart) return;
+            try {
+                chart.setStyles({
+                    grid: {
+                        horizontal: { color: '#e0e3eb', style: 'solid' },
+                        vertical: { color: '#e0e3eb', style: 'solid' }
+                    },
+                    candle: {
+                        type: 'candle_solid',
+                        bar: {
+                            upColor: '#089981',
+                            downColor: '#f23645',
+                            noChangeColor: '#787b86'
+                        }
+                    },
+                    xAxis: { axisLine: { color: '#e0e3eb' }, tickText: { color: '#787b86' } },
+                    yAxis: { axisLine: { color: '#e0e3eb' }, tickText: { color: '#787b86' } },
+                    crosshair: {
+                        horizontal: { line: { color: '#9598a1' } },
+                        vertical: { line: { color: '#9598a1' } }
+                    }
+                });
+            } catch (e) { /* */ }
+        }
+
+        function forcePriceAxisRefit() {
+            if (!klineChart) return;
+            try {
+                if (typeof klineChart.resetScale === 'function') {
+                    klineChart.resetScale();
+                    return;
+                }
+            } catch (e) { /* */ }
+            requestAnimationFrame(function () {
+                if (klineChart) {
+                    klineChart.resize();
+                }
+            });
+        }
+
+        function recreateKlineChart() {
+            if (typeof klinecharts === 'undefined' || !klinecharts.init) {
+                console.error('KlineCharts yüklenemedi');
+                return;
+            }
+            try {
+                if (klineChart) {
+                    klinecharts.dispose('priceChart');
+                }
+            } catch (e) { /* */ }
+            klineChart = null;
+            klineChart = klinecharts.init('priceChart');
+            applyKlineLightTheme(klineChart);
+            requestAnimationFrame(function () {
+                if (klineChart) klineChart.resize();
+                forcePriceAxisRefit();
+            });
+        }
+
+        function bindKlineChartUIOnce() {
+            if (klineUIBound) return;
+            klineUIBound = true;
+            var rz = document.getElementById('chart-reset-zoom');
+            if (rz) rz.addEventListener('click', function () { resetChartZoom(); });
+            var bRay = document.getElementById('btn-draw-ray');
+            var bFibo = document.getElementById('btn-draw-fibo');
+            var bSeg = document.getElementById('btn-draw-seg');
+            var bClr = document.getElementById('btn-draw-clear');
+            if (bRay) bRay.addEventListener('click', drawTrendRay);
+            if (bFibo) bFibo.addEventListener('click', drawFibonacci);
+            if (bSeg) bSeg.addEventListener('click', drawSegmentOverlay);
+            if (bClr) bClr.addEventListener('click', clearDrawings);
+            var el = document.getElementById('priceChart');
+            if (el && typeof ResizeObserver !== 'undefined' && !klineResizeObserver) {
+                klineResizeObserver = new ResizeObserver(function () {
+                    if (klineChart) klineChart.resize();
+                });
+                klineResizeObserver.observe(el);
+            }
+            window.addEventListener('resize', function () {
+                if (klineChart) klineChart.resize();
+            });
+            window.addEventListener('beforeunload', function () {
+                var sym = document.getElementById('selected-symbol').innerText;
+                if (sym) flushPersistChartDrawingsSync(sym);
+            });
+        }
+
+        function initKlineChart() {
+            if (typeof klinecharts === 'undefined' || !klinecharts.init) {
+                console.error('KlineCharts yüklenemedi');
+                return;
+            }
+            recreateKlineChart();
+            bindKlineChartUIOnce();
+            requestAnimationFrame(function () {
+                if (klineChart) klineChart.resize();
+            });
+        }
+        initKlineChart();
+
+        function candleDataFromRows(rows) {
+            return rows.map(function (c) {
+                var t = new Date(c.bucket).getTime();
+                return {
+                    timestamp: t,
+                    open: Number(c.open_price),
+                    high: Number(c.high_price),
+                    low: Number(c.low_price),
+                    close: Number(c.close_price),
+                    volume: 0
+                };
+            });
+        }
+
+        function updateLastCandle(price) {
+            if (!klineChart) return;
+            var list = klineChart.getDataList();
+            if (!list.length) return;
+            var last = list[list.length - 1];
+            if (!last || typeof last.timestamp !== 'number') return;
+            var bucketMs = 60 * 1000;
+            var now = Date.now();
+            if (now - last.timestamp < bucketMs) {
+                klineChart.updateData({
+                    timestamp: last.timestamp,
+                    open: last.open,
+                    high: Math.max(last.high, price),
+                    low: Math.min(last.low, price),
+                    close: price,
+                    volume: last.volume != null ? last.volume : 0
+                });
+            } else {
+                var bucket = Math.floor(now / bucketMs) * bucketMs;
+                klineChart.updateData({
+                    timestamp: bucket,
+                    open: price,
+                    high: price,
+                    low: price,
+                    close: price,
+                    volume: 0
+                });
+                var list2 = klineChart.getDataList();
+                if (list2.length > 120) {
+                    klineChart.applyNewData(list2.slice(-120), false);
+                }
+            }
+        }
+
+        function appendSyntheticCandle(price) {
+            if (!klineChart) return;
+            var t = Date.now();
+            klineChart.applyNewData([{
+                timestamp: t,
+                open: price,
+                high: price,
+                low: price,
+                close: price,
+                volume: 0
+            }], false);
+        }
+
+        async function loadCandlesFromAPI(sym) {
+            try {
+                if (!klineChart) return false;
+                const r = await fetch(API_BASE + '/api/candles?symbol=' + encodeURIComponent(sym) + '&limit=80');
+                if (!r.ok) return false;
+                const rows = await r.json();
+                if (!Array.isArray(rows) || rows.length === 0) return false;
+                klineChart.applyNewData(candleDataFromRows(rows), false);
+                const last = rows[rows.length - 1];
+                if (last && typeof last.close_price === 'number') {
+                    currentPrice = last.close_price;
+                    livePrices[sym] = last.close_price;
+                }
+                resetChartZoom();
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function renderWatchlist() {
+            const headRow = document.getElementById('watchlist-head-row');
+            if (headRow) {
+                if (watchCategory === 'options') {
+                    headRow.innerHTML = '<th colspan="3" class="py-2 pl-2 pr-2 font-medium text-left">Hisse · Unvan (satıra tıkla: aç/kapa)</th>';
+                } else {
+                    headRow.innerHTML = '<th class="py-2 pl-2 pr-1 font-medium">Sembol</th><th class="py-2 pr-1 font-medium text-right">Son</th><th class="py-2 pr-2 font-medium text-right">Gün %</th>';
+                }
+            }
+            const filter = (document.getElementById('watchlist-filter') || { value: '' }).value.trim().toLowerCase();
+            const tbody = document.getElementById('watchlist-body');
+            const sel = document.getElementById('selected-symbol').innerText;
+            let html = '';
+            if (watchCategory === 'stocks') {
+                instruments.forEach(function (ins) {
+                    const sym = ins.symbol;
+                    if (filter && !sym.toLowerCase().includes(filter) && !(ins.name || '').toLowerCase().includes(filter)) return;
+                    const px = livePrices[sym] != null ? livePrices[sym] : ins.initial_price;
+                    const refPx = (ins.pct_ref_price != null && ins.pct_ref_price > 0) ? ins.pct_ref_price : ins.initial_price;
+                    const ch = refPx > 0 ? ((px - refPx) / refPx) * 100 : 0;
+                    const chCls = ch >= 0 ? 'text-[#089981]' : 'text-[#f23645]';
+                    const rowCls = sym === sel ? 'bg-[#e3f2fd]' : 'hover:bg-[#f0f3fa]';
+                    html += '<tr class="cursor-pointer border-b border-[#e0e3eb] ' + rowCls + '" data-symbol="' + sym + '">' +
+                        '<td class="py-2 pr-2"><a href="/' + sym.toLowerCase() + '" class="text-[#2962ff] hover:underline font-semibold" onclick="event.stopPropagation()">' + sym + '</a></td>' +
+                        '<td class="py-2 pr-2 text-right tabular-nums">' + px.toFixed(2) + '</td>' +
+                        '<td class="py-2 text-right tabular-nums ' + chCls + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%</td></tr>';
+                });
+            } else if (watchCategory === 'metals') {
+                ['XAUUSD', 'XAGUSD'].forEach(function (sym) {
+                    if (filter && !sym.toLowerCase().includes(filter)) return;
+                    const px = Number(realAssets[sym] || 0);
+                    const refPx = Number(realAssetSessionRef[sym] || 0);
+                    const ch = (refPx > 0 && px > 0) ? ((px - refPx) / refPx) * 100 : null;
+                    const chTxt = ch != null ? ((ch >= 0 ? '+' : '') + ch.toFixed(2) + '%') : '—';
+                    const chCls = ch == null ? 'text-[#787b86]' : (ch >= 0 ? 'text-[#089981]' : 'text-[#f23645]');
+                    html += '<tr class="border-b border-[#e0e3eb]"><td class="py-2 pr-2 font-semibold text-[#6b7280]">' + sym + '</td><td class="py-2 pr-2 text-right tabular-nums">' + (px > 0 ? px.toFixed(4) : '—') + '</td><td class="py-2 text-right tabular-nums ' + chCls + '">' + chTxt + '</td></tr>';
+                });
+            } else if (watchCategory === 'fx') {
+                ['USDTRY'].forEach(function (sym) {
+                    if (filter && !sym.toLowerCase().includes(filter)) return;
+                    const px = Number(realAssets[sym] || 0);
+                    const refPx = Number(realAssetSessionRef[sym] || 0);
+                    const ch = (refPx > 0 && px > 0) ? ((px - refPx) / refPx) * 100 : null;
+                    const chTxt = ch != null ? ((ch >= 0 ? '+' : '') + ch.toFixed(2) + '%') : '—';
+                    const chCls = ch == null ? 'text-[#787b86]' : (ch >= 0 ? 'text-[#089981]' : 'text-[#f23645]');
+                    html += '<tr class="border-b border-[#e0e3eb]"><td class="py-2 pr-2 font-semibold text-[#6b7280]">' + sym + '</td><td class="py-2 pr-2 text-right tabular-nums">' + (px > 0 ? px.toFixed(4) : '—') + '</td><td class="py-2 text-right tabular-nums ' + chCls + '">' + chTxt + '</td></tr>';
+                });
+            } else if (watchCategory === 'etf') {
+                ['SPY', 'QQQ', 'DIA'].forEach(function (sym) {
+                    if (filter && !sym.toLowerCase().includes(filter)) return;
+                    const px = Number(realAssets[sym] || 0);
+                    const refPx = Number(realAssetSessionRef[sym] || 0);
+                    const ch = (refPx > 0 && px > 0) ? ((px - refPx) / refPx) * 100 : null;
+                    const chTxt = ch != null ? ((ch >= 0 ? '+' : '') + ch.toFixed(2) + '%') : '—';
+                    const chCls = ch == null ? 'text-[#787b86]' : (ch >= 0 ? 'text-[#089981]' : 'text-[#f23645]');
+                    html += '<tr class="border-b border-[#e0e3eb]"><td class="py-2 pr-2 font-semibold text-[#6b7280]">' + sym + '</td><td class="py-2 pr-2 text-right tabular-nums">' + (px > 0 ? px.toFixed(2) : '—') + '</td><td class="py-2 text-right tabular-nums ' + chCls + '">' + chTxt + '</td></tr>';
+                });
+            } else if (watchCategory === 'options') {
+                const ownedByKey = {};
+                optionPortfolioLines.forEach(function (o) {
+                    const key = [o.symbol, o.contract_type, Number(o.strike_price).toFixed(2), (o.expiry_date || '').slice(0, 10)].join('|');
+                    ownedByKey[key] = o;
+                });
+                instruments.forEach(function (ins) {
+                    const sym = ins.symbol;
+                    if (filter && !sym.toLowerCase().includes(filter) && !(ins.name || '').toLowerCase().includes(filter)) return;
+                    const px = livePrices[sym] != null ? livePrices[sym] : ins.initial_price;
+                    const expanded = !!optionExpandedSymbols[sym];
+                    const arrow = expanded ? '▼' : '▶';
+                    const nameLine = escHtml(ins.name || '');
+                    html += '<tr class="opt-acc-head cursor-pointer border-b border-[#e0e3eb] bg-[#f0f3fa]" data-opt-acc="' + sym + '">' +
+                        '<td colspan="3" class="py-2 px-2">' +
+                        '<div class="flex justify-between items-start gap-2">' +
+                        '<div class="min-w-0"><span class="font-semibold text-[#2962ff]">' + arrow + ' ' + sym + '</span>' +
+                        '<div class="text-[10px] text-[#787b86] leading-tight mt-0.5">' + nameLine + '</div></div>' +
+                        '<div class="text-right tabular-nums shrink-0 text-[#131722] font-mono">' + px.toFixed(2) + '</div></div></td></tr>';
+                    if (!expanded) return;
+                    if (optionChainLoading[sym]) {
+                        html += '<tr class="opt-acc-body border-b border-[#e0e3eb]"><td colspan="3" class="py-3 text-center text-[#787b86] italic">Yükleniyor…</td></tr>';
+                        return;
+                    }
+                    const chain = optionChainsBySymbol[sym];
+                    if (!chain || chain.length === 0) {
+                        html += '<tr class="opt-acc-body border-b border-[#e0e3eb]"><td colspan="3" class="py-2 px-2 text-[#787b86] text-center">Zincir alınamadı veya boş</td></tr>';
+                        return;
+                    }
+                    html += '<tr class="opt-acc-body bg-[#fafbfd]"><td colspan="3" class="p-0 border-b border-[#e0e3eb]">' +
+                        '<div class="text-[9px] text-[#787b86] px-2 pt-1">Satıra tık: al · ' + sym + ' dayanak</div>' +
+                        '<table class="w-full text-[10px] text-[#131722]"><thead><tr class="text-[#787b86] bg-white">' +
+                        '<th class="py-1 pl-2 text-left font-medium">Tip</th>' +
+                        '<th class="py-1 text-right font-medium">Strike</th>' +
+                        '<th class="py-1 text-right font-medium">Ask</th>' +
+                        '<th class="py-1 text-right font-medium">Δ</th>' +
+                        '<th class="py-1 pr-2 text-right font-medium">Poz.</th></tr></thead><tbody>';
+                    chain.forEach(function (o) {
+                        const strike = Number(o.strike_price || 0);
+                        const strikeStr = strike.toFixed(2);
+                        const exp = (o.expiry_date || '').slice(0, 10);
+                        const key = [o.symbol, o.type, strikeStr, exp].join('|');
+                        const owned = ownedByKey[key];
+                        const d = (o.delta != null && isFinite(Number(o.delta))) ? Number(o.delta).toFixed(3) : '—';
+                        const extra = owned ? String(owned.contracts_owned) : '—';
+                        html += '<tr class="opt-row hover:bg-[#e3f2fd] cursor-pointer border-t border-[#eef0f5]"' +
+                            ' data-buy-symbol="' + sym + '"' +
+                            ' data-buy-type="' + (o.type || '') + '"' +
+                            ' data-buy-strike="' + strike + '">' +
+                            '<td class="py-1 pl-2">' + (o.type || '') + '</td>' +
+                            '<td class="py-1 text-right tabular-nums">' + strikeStr + '</td>' +
+                            '<td class="py-1 text-right tabular-nums">' + Number(o.ask_price || 0).toFixed(2) + '</td>' +
+                            '<td class="py-1 text-right tabular-nums">' + d + '</td>' +
+                            '<td class="py-1 pr-2 text-right text-[#787b86]">' + extra + '</td></tr>';
+                    });
+                    html += '</tbody></table></td></tr>';
+                });
+            }
+            tbody.innerHTML = html || '<tr><td colspan="3" class="py-4 text-[#787b86] text-center">Kayıt yok</td></tr>';
+            tbody.querySelectorAll('tr[data-symbol]').forEach(function (tr) {
+                tr.addEventListener('click', function () {
+                    selectInstrument(tr.getAttribute('data-symbol'));
+                });
+            });
+            tbody.querySelectorAll('tr.opt-acc-head').forEach(function (tr) {
+                tr.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    const sym = tr.getAttribute('data-opt-acc');
+                    if (sym) toggleOptionAccordion(sym);
+                });
+            });
+            tbody.querySelectorAll('tr.opt-row').forEach(function (tr) {
+                tr.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    const sym = tr.getAttribute('data-buy-symbol');
+                    const typ = tr.getAttribute('data-buy-type');
+                    const k = parseFloat(tr.getAttribute('data-buy-strike'));
+                    if (sym && typ && isFinite(k)) buyOptionContract(sym, typ, k);
+                });
+            });
+
+        }
+
+        async function selectInstrument(sym) {
+            var prevSym = document.getElementById('selected-symbol').innerText;
+            if (klineChart && prevSym && prevSym !== sym) {
+                await persistChartDrawings(prevSym);
+                removeAllOverlaysFromChart(prevSym);
+                chartOverlayIdsBySymbol[prevSym] = [];
+                recreateKlineChart();
+            }
+            const ins = instruments.find(function (i) { return i.symbol === sym; });
+            document.getElementById('selected-symbol').innerText = sym;
+            var pl = document.getElementById('profile-link');
+            if (pl) pl.href = '/' + sym.toLowerCase();
+            document.getElementById('trade-symbol-label').innerText = sym;
+            document.getElementById('selected-subtitle').innerText = ins ? ins.name + ' · ' + (ins.volatility_note || '') : '';
+            const px = livePrices[sym] != null ? livePrices[sym] : (ins ? ins.initial_price : 0);
+            currentPrice = px;
+            sessionOpenPrice = sessionOpenBySymbol[sym] != null ? sessionOpenBySymbol[sym] : px;
+            document.getElementById('selected-price').innerText = px.toFixed(2);
+            if (klineChart && prevSym === sym) {
+                klineChart.clearData();
+            }
+            const hadHistory = await loadCandlesFromAPI(sym);
+            if (!hadHistory) {
+                appendSyntheticCandle(px);
+                resetChartZoom();
+            }
+            await loadAndApplyChartDrawings(sym);
+            renderWatchlist();
+            syncMyPortfolioFromLines();
+            updateUI({ chart: false });
+            loadOrderBookDepth();
+            requestAnimationFrame(function () { if (klineChart) klineChart.resize(); });
+        }
+
+        async function loadInstruments() {
+            try {
+                const r = await fetch(API_BASE + '/api/instruments');
+                if (!r.ok) throw new Error('instruments');
+                instruments = await r.json();
+                instruments.forEach(function (ins) {
+                    if (livePrices[ins.symbol] != null) return;
+                    if (typeof ins.db_current_price === 'number' && ins.db_current_price > 0) {
+                        livePrices[ins.symbol] = ins.db_current_price;
+                    } else {
+                        livePrices[ins.symbol] = ins.initial_price;
+                    }
+                });
+            } catch (e) {
+                instruments = [{ symbol: 'ANAAIR', name: 'Anatolia Airlines', initial_price: 300, volatility_class: 'orta', volatility_note: 'Offline' }];
+                livePrices['ANAAIR'] = 300;
+            }
+            renderWatchlist();
+        }
+
+        async function loadRealAssets() {
+            try {
+                const r = await fetch(API_BASE + '/api/real-assets');
+                if (!r.ok) return;
+                const j = await r.json();
+                const items = (j && j.items && typeof j.items === 'object') ? j.items : {};
+                Object.keys(items).forEach(function (k) {
+                    var v = Number(items[k]);
+                    if (v > 0 && isFinite(v)) {
+                        realAssets[k] = v;
+                        if (!(realAssetSessionRef[k] > 0)) realAssetSessionRef[k] = v;
+                    }
+                });
+                renderWatchlist();
+            } catch (e) { /* noop */ }
+        }
+
+        function syncMyPortfolioFromLines() {
+            const sym = document.getElementById('selected-symbol').innerText;
+            const row = portfolioLines.find(function (p) { return p.symbol === sym; });
+            if (row) {
+                myPortfolio = { symbol: row.symbol, shares: row.shares, avgPrice: row.average_price };
+            } else {
+                myPortfolio = { symbol: sym, shares: 0, avgPrice: 0 };
+            }
+        }
+
+        function totalPositionMarketValue() {
+            const optionMV = (optionPortfolioLines || []).reduce(function (sum, o) {
+                return sum + Number(o.market_value || 0);
+            }, 0);
+            if (portfolioLines.length > 0) {
+                const eqMV = portfolioLines.reduce(function (sum, r) {
+                    const px = livePrices[r.symbol] != null ? livePrices[r.symbol] : r.current_price;
+                    return sum + r.shares * px;
+                }, 0);
+                return eqMV + optionMV;
+            }
+            return (myPortfolio.shares > 0 ? myPortfolio.shares * currentPrice : 0) + optionMV;
+        }
+
+        async function refreshPortfolioFromAPI() {
+            try {
+                const r = await fetch(API_BASE + '/api/portfolio?user_id=' + USER_ID);
+                if (!r.ok) return;
+                const data = await r.json();
+                if (typeof data.balance === 'number') cashBalance = data.balance;
+                portfolioLines = Array.isArray(data.positions) ? data.positions : [];
+                optionPortfolioLines = Array.isArray(data.option_positions) ? data.option_positions : [];
+                portfolioLines.forEach(function (p) {
+                    if (livePrices[p.symbol] == null && p.current_price != null) livePrices[p.symbol] = p.current_price;
+                });
+                syncMyPortfolioFromLines();
+                updateUI({ chart: false });
+            } catch (e) { /* paper */ }
+        }
+
+        function updateUI(options) {
+            const appendLive = options && options.chart === true;
+
+            document.getElementById('selected-price').innerText = currentPrice.toFixed(2);
+            document.getElementById('ui-balance').innerText = formatMoney(cashBalance);
+            document.getElementById('header-buying-power').innerText = formatMoney(cashBalance);
+
+            const symLabel = document.getElementById('selected-symbol').innerText;
+            livePrices[symLabel] = currentPrice;
+
+            const positionValue = totalPositionMarketValue();
+            const totalAssetsNow = cashBalance + positionValue;
+            document.getElementById('header-equity').innerText = formatMoney(totalAssetsNow);
+
+            if (initialSessionEquity === null) initialSessionEquity = totalAssetsNow;
+            const genelPct = initialSessionEquity > 0 ? ((totalAssetsNow - initialSessionEquity) / initialSessionEquity) * 100 : 0;
+            const genelEl = document.getElementById('total-assets-pnl-pct');
+            genelEl.textContent = 'Genel K/Z: ' + (genelPct >= 0 ? '+' : '') + genelPct.toFixed(2) + '%';
+            genelEl.className = 'text-center text-[11px] font-semibold mt-1 ' + (genelPct >= 0 ? 'text-[#089981]' : 'text-[#f23645]');
+
+            const portList = document.getElementById('portfolio-list');
+            const lines = portfolioLines.length > 0 ? portfolioLines : (myPortfolio.shares > 0 ? [Object.assign({}, myPortfolio, { current_price: currentPrice, average_price: myPortfolio.avgPrice, symbol: myPortfolio.symbol, shares: myPortfolio.shares })] : []);
+
+            if (lines.length > 0 || optionPortfolioLines.length > 0) {
+                let html = '';
+                let sessionSum = 0;
+                lines.forEach(function (row) {
+                    const px = livePrices[row.symbol] != null ? livePrices[row.symbol] : row.current_price;
+                    const curVal = row.shares * px;
+                    const avg = row.average_price;
+                    const profitLoss = curVal - row.shares * avg;
+                    const plPercent = avg > 0 ? ((px - avg) / avg) * 100 : 0;
+                    const colorClass = profitLoss >= 0 ? 'text-[#089981]' : 'text-[#f23645]';
+                    const sign = profitLoss >= 0 ? '+' : '';
+                    const openPx = sessionOpenBySymbol[row.symbol] != null ? sessionOpenBySymbol[row.symbol] : px;
+                    sessionSum += row.shares * (px - openPx);
+                    html += '<div class="p-2 rounded bg-[#f8f9fd] border border-[#e0e3eb]">' +
+                        '<div class="flex justify-between font-semibold text-[#131722]"><span>' + row.symbol + '</span><span class="text-[#2962ff]">' + row.shares + ' lot</span></div>' +
+                        '<div class="flex justify-between text-[10px] text-[#787b86] mt-1"><span>Mal ' + avg.toFixed(2) + '</span><span>' + formatMoney(curVal) + '</span></div>' +
+                        '<div class="flex justify-between text-[11px] mt-1 font-bold ' + colorClass + '"><span>K/Z</span><span>' + sign + formatMoney(profitLoss) + ' (' + sign + plPercent.toFixed(1) + '%)</span></div></div>';
+                });
+                optionPortfolioLines.forEach(function (op) {
+                    const cur = Number(op.current_price || 0);
+                    const avg = Number(op.average_cost || 0);
+                    const qty = Number(op.contracts_owned || 0);
+                    const mv = Number(op.market_value || 0);
+                    const pl = Number(op.profit_loss || 0);
+                    const plPct = avg > 0 ? ((cur - avg) / avg) * 100 : 0;
+                    const cc = pl >= 0 ? 'text-[#089981]' : 'text-[#f23645]';
+                    const s = pl >= 0 ? '+' : '';
+                    const co = escHtml(instrumentNameForSymbol(op.symbol));
+                    const premBuy = avg > 0 ? avg / 100.0 : 0;
+                    const premMkt = cur > 0 ? cur / 100.0 : 0;
+                    html += '<div class="p-2 rounded bg-[#f7f3ff] border border-[#e9ddff]">' +
+                        '<div class="flex justify-between items-start gap-2">' +
+                        '<div class="min-w-0 flex-1">' +
+                        '<div class="font-semibold text-[#131722]">' + op.symbol + ' · ' + op.contract_type + ' ' + Number(op.strike_price || 0).toFixed(2) + '</div>' +
+                        (co ? '<div class="text-[10px] text-[#787b86] mt-0.5 leading-snug">' + co + '</div>' : '') +
+                        '</div>' +
+                        '<div class="flex flex-col items-end gap-1.5 shrink-0">' +
+                        '<span class="text-[#7c3aed] font-semibold text-[11px] tabular-nums">' + qty + ' kontrat</span>' +
+                        '<button type="button" class="px-3 py-1 rounded-md text-[11px] font-bold border border-red-200 bg-white text-[#d32f2e] shadow-sm hover:bg-red-50 hover:border-red-300 active:scale-[0.98] transition-colors" data-opt-sell="' + op.id + '" data-opt-max="' + qty + '">Sat</button></div></div>' +
+                        '<div class="flex justify-between text-[10px] text-[#787b86] mt-2"><span>Prim (1 pay) alış</span><span class="font-mono tabular-nums">$' + premBuy.toFixed(4) + '</span></div>' +
+                        '<div class="flex justify-between text-[10px] text-[#787b86]"><span>Kontrat (×100 pay)</span><span class="font-mono tabular-nums">' + formatMoney(avg) + '</span></div>' +
+                        '<div class="flex justify-between text-[10px] text-[#787b86]"><span>Prim (1 pay) güncel</span><span class="font-mono tabular-nums">$' + premMkt.toFixed(4) + '</span></div>' +
+                        '<div class="flex justify-between text-[10px] text-[#787b86] mt-0.5"><span>Değer</span><span class="font-mono tabular-nums">' + formatMoney(mv) + '</span></div>' +
+                        '<div class="flex justify-between text-[11px] mt-1 font-bold ' + cc + '"><span>K/Z</span><span>' + s + formatMoney(pl) + ' (' + s + plPct.toFixed(1) + '%)</span></div></div>';
+                });
+                portList.innerHTML = html;
+                portList.querySelectorAll('[data-opt-sell]').forEach(function (btn) {
+                    btn.addEventListener('click', function (ev) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const id = parseInt(btn.getAttribute('data-opt-sell'), 10);
+                        const mx = parseInt(btn.getAttribute('data-opt-max'), 10) || 1;
+                        if (id > 0) sellOptionFromPortfolio(id, mx);
+                    });
+                });
+                document.getElementById('total-assets').innerText = formatMoney(totalAssetsNow);
+                const sp = document.getElementById('session-pnl');
+                sp.innerText = (sessionSum >= 0 ? '+' : '') + formatMoney(sessionSum);
+                sp.className = 'font-mono ' + (sessionSum >= 0 ? 'text-[#089981]' : 'text-[#f23645]');
+            } else {
+                portList.innerHTML = '<p class="text-[#787b86] text-center py-3 italic">Boş</p>';
+                document.getElementById('total-assets').innerText = formatMoney(totalAssetsNow);
+                document.getElementById('session-pnl').innerText = formatMoney(0);
+                document.getElementById('session-pnl').className = 'font-mono text-[#787b86]';
+            }
+
+            if (appendLive) {
+                updateLastCandle(currentPrice);
+            }
+            if (instruments.length) renderWatchlist();
+        }
+
+        document.querySelectorAll('.qty-chip').forEach(function (b) {
+            b.addEventListener('click', function () {
+                document.getElementById('trade-qty').value = b.getAttribute('data-qty');
+            });
+        });
+        document.getElementById('qty-max').addEventListener('click', function () {
+            const sym = document.getElementById('selected-symbol').innerText;
+            const px = livePrices[sym] || currentPrice;
+            if (px > 0) document.getElementById('trade-qty').value = String(Math.max(1, Math.floor(cashBalance / px)));
+        });
+        var wf = document.getElementById('watchlist-filter');
+        if (wf) wf.addEventListener('input', renderWatchlist);
+        document.querySelectorAll('.wl-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                watchCategory = btn.getAttribute('data-cat') || 'stocks';
+                document.querySelectorAll('.wl-tab').forEach(function (b) {
+                    const active = b === btn;
+                    b.classList.toggle('bg-[#e3f2fd]', active);
+                    b.classList.toggle('text-[#2962ff]', active);
+                    b.classList.toggle('bg-white', !active);
+                });
+                renderWatchlist();
+            });
+        });
+
+        function showNewsFlash(d) {
+            var bar = document.getElementById('news-flash-bar');
+            var tx = document.getElementById('news-flash-text');
+            if (!bar || !tx || !d || !d.headline) return;
+            tx.textContent = d.headline + (d.lead ? ' — ' + d.lead : '');
+            bar.classList.remove('hidden');
+        }
+
+        function syncOrderTypeUI() {
+            if (selectedOrderType === 'OPTION') selectedOrderType = 'MARKET';
+            document.querySelectorAll('.order-type-tab').forEach(function (btn) {
+                const active = btn.getAttribute('data-order-type') === selectedOrderType;
+                btn.classList.toggle('tab-active', active);
+                btn.classList.toggle('font-semibold', active);
+                btn.classList.toggle('text-[#0f172a]', active);
+                btn.classList.toggle('text-[#64748b]', !active);
+            });
+            document.getElementById('limit-price-wrap').classList.toggle('hidden', selectedOrderType !== 'LIMIT');
+        }
+
+        fetch(API_BASE + '/api/news/recent?limit=1').then(function (r) { return r.json(); }).then(function (j) {
+            if (j && j.items && j.items[0]) showNewsFlash(j.items[0]);
+        }).catch(function () { /* DB yok / boş */ });
+
+        const ws = new WebSocket(WS_URL);
+
+        ws.onmessage = function (event) {
+            const data = JSON.parse(event.data);
+
+            if (data.type === 'NEWS_FLASH') {
+                showNewsFlash(data);
+                return;
+            }
+            if (data.type === 'PRICE_SNAPSHOT' && data.prices) {
+                Object.keys(data.prices).forEach(function (k) { livePrices[k] = data.prices[k]; });
+                sessionOpenBySymbol = Object.assign({}, data.prices);
+                const sel = document.getElementById('selected-symbol').innerText;
+                if (data.prices[sel] != null) {
+                    currentPrice = data.prices[sel];
+                    sessionOpenPrice = data.prices[sel];
+                    appendSyntheticCandle(currentPrice);
+                }
+                updateUI({ chart: false });
+                loadOrderBookDepth();
+            } else if (data.type === 'PRICE_UPDATE') {
+                const sym = data.symbol;
+                if (sym) livePrices[sym] = data.price;
+                const sel = document.getElementById('selected-symbol').innerText;
+                if (sym && sym !== sel) {
+                    updateUI({ chart: false });
+                    return;
+                }
+                currentPrice = data.price;
+                var klEmpty = !klineChart || !klineChart.getDataList().length;
+                if (klEmpty) {
+                    sessionOpenPrice = data.price;
+                    if (sym && sessionOpenBySymbol[sym] == null) sessionOpenBySymbol[sym] = data.price;
+                    appendSyntheticCandle(data.price);
+                }
+                updateUI({ chart: true });
+                loadOrderBookDepth();
+            } else if (data.type === 'TRADE_PRINT') {
+                return;
+            } else if (data.type === 'PORTFOLIO_UPDATE') {
+                myPortfolio.shares = data.shares;
+                myPortfolio.avgPrice = typeof data.avg_price === 'number' ? data.avg_price : 0;
+                if (data.symbol) myPortfolio.symbol = data.symbol;
+                cashBalance = data.balance;
+                updateUI({ chart: false });
+                refreshPortfolioFromAPI();
+            } else if (data.type === 'USER_STATE') {
+                cashBalance = data.balance;
+                myPortfolio.symbol = data.symbol || myPortfolio.symbol;
+                myPortfolio.shares = data.shares;
+                myPortfolio.avgPrice = typeof data.average_price === 'number' ? data.average_price : 0;
+                initialSessionEquity = null;
+                refreshPortfolioFromAPI();
+            } else if (data.type === 'ERROR') {
+                alert('Sistem: ' + (data.message || ''));
+            }
+        };
+
+        function sendTrade(type) {
+            const qty = parseInt(document.getElementById('trade-qty').value, 10);
+            const symbol = document.getElementById('selected-symbol').innerText;
+            if (!qty || qty < 1) {
+                alert('Geçerli lot girin');
+                return;
+            }
+            const limitPrice = parseFloat(document.getElementById('limit-price').value);
+            const payload = { action: type, symbol: symbol, quantity: qty, order_type: selectedOrderType };
+            if (selectedOrderType === 'LIMIT' && Number.isFinite(limitPrice) && limitPrice > 0) {
+                payload.limit_price = limitPrice;
+            }
+            ws.send(JSON.stringify(payload));
+        }
+
+        document.querySelectorAll('.order-type-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                selectedOrderType = btn.getAttribute('data-order-type') || 'MARKET';
+                syncOrderTypeUI();
+            });
+        });
+        syncOrderTypeUI();
+
+        loadInstruments().then(function () {
+            return refreshPortfolioFromAPI();
+        }).then(function () {
+            const sym = document.getElementById('selected-symbol').innerText;
+            return loadCandlesFromAPI(sym);
+        }).then(function (ok) {
+            if (!ok) appendSyntheticCandle(currentPrice);
+            const sym = document.getElementById('selected-symbol').innerText;
+            return loadAndApplyChartDrawings(sym);
+        }).then(function () {
+            return loadRealAssets();
+        }).then(function () {
+            updateUI({ chart: false });
+            loadOrderBookDepth();
+        });
+        updateUI({ chart: false });
+        setInterval(loadRealAssets, 60 * 1000);
+        setInterval(loadOrderBookDepth, 2500);
+    </script>
+</body>
+</html>

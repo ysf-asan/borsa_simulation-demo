@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Şirket Profili · Pro Terminal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --tv-bg: #f0f3fa;
+            --tv-panel: #ffffff;
+            --tv-border: #e0e3eb;
+            --tv-text: #131722;
+            --tv-muted: #787b86;
+            --accent: #2962ff;
+        }
+        body { background: var(--tv-bg); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        .widget {
+            background: var(--tv-panel);
+            border: 1px solid var(--tv-border);
+            border-radius: 4px;
+            box-shadow: 0 1px 2px rgba(0,0,0,.04);
+        }
+        .label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--tv-muted); text-transform: uppercase; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-[#131722] text-[13px]">
+
+    <header class="shrink-0 border-b border-[#e0e3eb] bg-white px-4 py-3 md:px-6 flex flex-wrap justify-between items-center gap-4">
+        <div class="flex items-center gap-4 min-w-0">
+            <a href="/" class="text-xs text-[#2962ff] hover:underline shrink-0">← Terminale dön</a>
+            <span class="text-[#e0e3eb] hidden sm:inline">|</span>
+            <span class="text-sm font-bold text-[#131722] hidden sm:inline">Sim Terminal</span>
+        </div>
+        <div class="text-right min-w-0 flex-1 md:flex-initial">
+            <p class="label">Güncel fiyat</p>
+            <p class="text-2xl md:text-3xl font-bold text-[#131722] tabular-nums leading-none" id="co-price">—</p>
+            <p class="text-[11px] text-[#787b86] mt-1"><span id="co-vol-class"></span> · <span id="co-shares"></span> hisse (ihraç)</p>
+        </div>
+    </header>
+
+    <div class="bg-white border-b border-[#e0e3eb] px-4 md:px-6 py-4">
+        <h1 class="text-xl md:text-2xl font-bold text-[#131722]">
+            <span id="co-symbol">—</span>
+            <span class="text-[#787b86] font-normal text-base md:text-lg" id="co-name"></span>
+        </h1>
+        <p class="text-sm text-[#2962ff] mt-1 font-medium" id="co-tagline"></p>
+    </div>
+
+    <main class="flex-1 p-4 md:p-6 max-w-5xl mx-auto w-full space-y-4 pb-8">
+        <div id="err-box" class="hidden widget p-4 border border-red-200 bg-red-50 text-red-800 text-sm rounded"></div>
+
+        <section class="widget p-5">
+            <p class="label mb-2">Sektör</p>
+            <p class="text-[#131722] font-semibold" id="co-sector">—</p>
+            <p class="label mt-4 mb-2">Özet</p>
+            <p class="text-[#434651] leading-relaxed text-sm" id="co-desc"></p>
+        </section>
+
+        <div class="grid md:grid-cols-2 gap-4">
+            <section class="widget p-5">
+                <p class="label mb-3">Yönetim</p>
+                <p class="text-sm"><span class="text-[#787b86]">CEO:</span> <span class="text-[#131722] font-medium" id="co-ceo">—</span></p>
+                <p class="text-sm mt-2"><span class="text-[#787b86]">Merkez:</span> <span id="co-hq" class="text-[#434651]"></span></p>
+                <p class="label mt-4 mb-2">Yönetim kurulu &amp; üst kadro</p>
+                <p class="text-xs text-[#434651] leading-relaxed whitespace-pre-line" id="co-board"></p>
+            </section>
+            <section class="widget p-5">
+                <p class="label mb-3">Ortaklık yapısı (halka açık bilgi)</p>
+                <p class="text-xs text-[#434651] leading-relaxed" id="co-sholders"></p>
+                <p class="label mt-4 mb-2">Piyasa notu · volatilite</p>
+                <p class="text-xs text-[#434651]" id="co-vol-note"></p>
+            </section>
+        </div>
+
+        <section class="widget p-5" id="fundamentals-section" style="display:none;">
+            <div class="flex flex-wrap justify-between items-baseline gap-2 mb-4">
+                <p class="label mb-0">Finansal tablo (AI · simülasyon)</p>
+                <p class="text-[10px] text-[#787b86]" id="co-fund-updated"></p>
+            </div>
+            <p class="text-xs text-[#434651] leading-relaxed mb-4" id="co-fund-summary"></p>
+            <div class="overflow-x-auto rounded border border-[#e0e3eb] bg-[#fafbfd]">
+                <table class="w-full text-xs text-left border-collapse">
+                    <tbody class="text-[#131722]">
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Dönem</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-period">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">Piyasa değeri</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-mcap">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Kurumsal değer (EV)</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-ev">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">Gelir (TTM)</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-rev">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Net kar (TTM)</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-ni">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">EBITDA (TTM)</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-ebitda">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Toplam borç</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-debt">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">Nakit</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-cash">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Toplam varlık</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-assets">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">Özkaynak</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-equity">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Çalışan</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-emp">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">Brüt marj</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-gm">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb] bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Net marj</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-nm">—</td></tr>
+                        <tr class="border-b border-[#e0e3eb]"><td class="py-2 pl-3 pr-4 text-[#787b86]">Borç/Özkaynak</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-de">—</td></tr>
+                        <tr class="bg-white"><td class="py-2 pl-3 pr-4 text-[#787b86]">Cari oran</td><td class="py-2 pr-3 font-mono tabular-nums" id="ff-cr">—</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <div class="grid md:grid-cols-2 gap-4">
+            <section class="widget p-5">
+                <p class="label mb-2">Bilanço &amp; operasyonel özet (metin)</p>
+                <p class="text-xs text-[#434651] leading-relaxed whitespace-pre-line" id="co-fin"></p>
+            </section>
+            <section class="widget p-5">
+                <p class="label mb-2">Analist beklentileri (kurgu)</p>
+                <p class="text-xs text-[#434651] leading-relaxed whitespace-pre-line" id="co-outlook"></p>
+            </section>
+        </div>
+
+        <p class="text-center text-[10px] text-[#787b86] pb-2">Veriler kurgudur; gerçek şirket veya yatırım tavsiyesi değildir.</p>
+    </main>
+
+    <footer class="shrink-0 border-t border-[#e0e3eb] bg-white px-4 py-2 text-center text-[11px] text-[#787b86]">
+        Sim Terminal · <a href="/" class="text-[#2962ff] hover:underline">Ana sayfa</a>
+    </footer>
+
+    <script>
+        const API_BASE = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+            ? window.location.origin : 'http://localhost:8080';
+
+        function pathSymbol() {
+            const p = window.location.pathname.replace(/^\/+|\/+$/g, '');
+            return p ? p.toUpperCase() : '';
+        }
+
+        async function load() {
+            const sym = pathSymbol();
+            if (!sym) {
+                document.getElementById('err-box').classList.remove('hidden');
+                document.getElementById('err-box').textContent = 'Geçersiz adres.';
+                return;
+            }
+            try {
+                const r = await fetch(API_BASE + '/api/company/' + encodeURIComponent(sym));
+                const data = await r.json();
+                if (!r.ok) {
+                    throw new Error(data.error || r.statusText);
+                }
+                document.getElementById('co-symbol').textContent = data.symbol;
+                document.title = data.symbol + ' · Profil';
+                document.getElementById('co-name').textContent = data.name || '';
+                document.getElementById('co-tagline').textContent = data.tagline || '';
+                document.getElementById('co-sector').textContent = data.sector || '—';
+                document.getElementById('co-desc').textContent = data.description || '';
+                document.getElementById('co-ceo').textContent = data.ceo_name || '—';
+                document.getElementById('co-hq').textContent = data.headquarters || '—';
+                document.getElementById('co-board').textContent = data.leadership_board || '';
+                document.getElementById('co-sholders').textContent = data.major_shareholders || '';
+                document.getElementById('co-fin').textContent = data.financial_snapshot || '';
+                document.getElementById('co-outlook').textContent = data.analyst_outlook || '';
+                document.getElementById('co-price').textContent = Number(data.current_price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                document.getElementById('co-shares').textContent = (data.total_shares || 0).toLocaleString('tr-TR');
+                document.getElementById('co-vol-class').textContent = data.volatility_class || '—';
+                document.getElementById('co-vol-note').textContent = data.volatility_note || '';
+
+                const ff = data.fundamentals;
+                const sec = document.getElementById('fundamentals-section');
+                if (ff && typeof ff === 'object') {
+                    sec.style.display = 'block';
+                    const cur = ff.currency || 'USD';
+                    const fmt = function (n) {
+                        if (n == null || n === '') return '—';
+                        return Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + cur;
+                    };
+                    const pct = function (x) {
+                        if (x == null || x === '' || Number(x) === 0) return '—';
+                        return (Number(x) * 100).toFixed(1) + '%';
+                    };
+                    const num = function (x) {
+                        if (x == null || x === '' || Number(x) === 0) return '—';
+                        return Number(x).toFixed(2);
+                    };
+                    document.getElementById('co-fund-summary').textContent = ff.ai_summary || '';
+                    if (ff.updated_at) {
+                        const t = new Date(ff.updated_at);
+                        document.getElementById('co-fund-updated').textContent =
+                            'Güncelleme: ' + t.toLocaleString('tr-TR') + (ff.source_model ? ' · ' + ff.source_model : '');
+                    } else {
+                        document.getElementById('co-fund-updated').textContent = '';
+                    }
+                    document.getElementById('ff-period').textContent = ff.fiscal_period_label || '—';
+                    document.getElementById('ff-mcap').textContent = fmt(ff.market_cap);
+                    document.getElementById('ff-ev').textContent = ff.enterprise_value ? fmt(ff.enterprise_value) : '—';
+                    document.getElementById('ff-rev').textContent = fmt(ff.total_revenue_ttm);
+                    document.getElementById('ff-ni').textContent = fmt(ff.net_income_ttm);
+                    document.getElementById('ff-ebitda').textContent = ff.ebitda_ttm ? fmt(ff.ebitda_ttm) : '—';
+                    document.getElementById('ff-debt').textContent = fmt(ff.total_debt);
+                    document.getElementById('ff-cash').textContent = fmt(ff.cash_and_equivalents);
+                    document.getElementById('ff-assets').textContent = fmt(ff.total_assets);
+                    document.getElementById('ff-equity').textContent = fmt(ff.total_equity);
+                    document.getElementById('ff-emp').textContent = ff.employees ? String(ff.employees) : '—';
+                    document.getElementById('ff-gm').textContent = pct(ff.gross_margin_pct);
+                    document.getElementById('ff-nm').textContent = pct(ff.net_margin_pct);
+                    document.getElementById('ff-de').textContent = num(ff.debt_to_equity);
+                    document.getElementById('ff-cr').textContent = num(ff.current_ratio);
+                } else {
+                    sec.style.display = 'none';
+                }
+            } catch (e) {
+                document.getElementById('err-box').classList.remove('hidden');
+                document.getElementById('err-box').textContent = 'Yüklenemedi: ' + e.message;
+            }
+        }
+        load();
+    </script>
+</body>
+</html>
